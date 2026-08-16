@@ -1,0 +1,143 @@
+/Задача 1
+WITH BookingWithHotel AS (
+    SELECT
+        b.ID_customer,
+        b.check_in_date,
+        b.check_out_date,
+        h.name AS hotel_name,
+        r.price,
+        (b.check_out_date - b.check_in_date) AS stay_days
+    FROM Booking b
+    JOIN Room r ON b.ID_room = r.ID_room
+    JOIN Hotel h ON r.ID_hotel = h.ID_hotel
+),
+CustomerStats AS (
+    SELECT
+        c.ID_customer,
+        c.name,
+        c.email,
+        c.phone,
+        COUNT(*) AS total_bookings,
+        STRING_AGG(DISTINCT bh.hotel_name, ', ') AS hotels_list,
+        AVG(bh.stay_days) AS avg_stay_days
+    FROM Customer c
+    JOIN BookingWithHotel bh ON c.ID_customer = bh.ID_customer
+    GROUP BY c.ID_customer, c.name, c.email, c.phone
+    HAVING COUNT(DISTINCT bh.hotel_name) > 1
+       AND COUNT(*) > 2
+)
+SELECT *
+FROM CustomerStats
+ORDER BY total_bookings DESC;
+
+/Задача 2
+WITH BookingWithHotel AS (
+    SELECT
+        b.ID_booking,
+        b.ID_customer,
+        b.check_in_date,
+        b.check_out_date,
+        r.price,
+        h.name AS hotel_name,
+        (b.check_out_date - b.check_in_date) AS stay_days
+    FROM Booking b
+    JOIN Room r ON b.ID_room = r.ID_room
+    JOIN Hotel h ON r.ID_hotel = h.ID_hotel
+),
+CustomerBookingStats AS (
+    SELECT
+        ID_customer,
+        COUNT(*) AS total_bookings,
+        COUNT(DISTINCT hotel_name) AS unique_hotels,
+        SUM(price * stay_days) AS total_spent
+    FROM BookingWithHotel
+    GROUP BY ID_customer
+),
+MoreThanTwoInMultipleHotels AS (
+    SELECT ID_customer, total_bookings, unique_hotels, total_spent
+    FROM CustomerBookingStats
+    WHERE total_bookings > 2 AND unique_hotels > 1
+),
+SpentMoreThan500 AS (
+    SELECT ID_customer, total_spent, total_bookings
+    FROM CustomerBookingStats
+    WHERE total_spent > 500
+)
+SELECT
+    m.ID_customer,
+    c.name,
+    m.total_bookings,
+    m.total_spent,
+    m.unique_hotels
+FROM MoreThanTwoInMultipleHotels m
+JOIN SpentMoreThan500 s ON m.ID_customer = s.ID_customer
+JOIN Customer c ON m.ID_customer = c.ID_customer
+ORDER BY m.total_spent ASC;
+
+/Задача 3
+WITH RoomAvgPrice AS (
+    -- Средняя цена номера по отелю
+    SELECT
+        h.ID_hotel,
+        h.name AS hotel_name,
+        AVG(r.price) AS avg_price
+    FROM Hotel h
+    JOIN Room r ON h.ID_hotel = r.ID_hotel
+    GROUP BY h.ID_hotel, h.name
+),
+HotelCategory AS (
+    -- Категория отеля по средней цене
+    SELECT
+        ID_hotel,
+        hotel_name,
+        CASE
+            WHEN avg_price < 175 THEN 'Дешевый'
+            WHEN avg_price BETWEEN 175 AND 300 THEN 'Средний'
+            ELSE 'Дорогой'
+        END AS category
+    FROM RoomAvgPrice
+),
+BookingWithHotelAndCategory AS (
+    -- Бронирование с категорией отеля
+    SELECT
+        b.ID_customer,
+        hc.category,
+        hc.hotel_name
+    FROM Booking b
+    JOIN Room r ON b.ID_room = r.ID_room
+    JOIN HotelCategory hc ON r.ID_hotel = hc.ID_hotel
+),
+CustomerPreferredCategory AS (
+    -- Определение предпочитаемой категории для клиента
+    SELECT
+        ID_customer,
+        MAX(CASE WHEN category = 'Дорогой' THEN 3
+                 WHEN category = 'Средний' THEN 2
+                 ELSE 1 END) AS pref_rank,
+        STRING_AGG(DISTINCT category, ', ') AS all_categories,
+        STRING_AGG(DISTINCT hotel_name, ', ') AS visited_hotels
+    FROM BookingWithHotelAndCategory
+    GROUP BY ID_customer
+),
+FinalCustomerInfo AS (
+    SELECT
+        cp.ID_customer,
+        c.name,
+        CASE cp.pref_rank
+            WHEN 3 THEN 'Дорогой'
+            WHEN 2 THEN 'Средний'
+            WHEN 1 THEN 'Дешевый'
+        END AS preferred_hotel_type,
+        cp.visited_hotels
+    FROM CustomerPreferredCategory cp
+    JOIN Customer c ON cp.ID_customer = c.ID_customer
+)
+SELECT *
+FROM FinalCustomerInfo
+ORDER BY
+    CASE preferred_hotel_type
+        WHEN 'Дешевый' THEN 1
+        WHEN 'Средний' THEN 2
+        WHEN 'Дорогой' THEN 3
+    END,
+    ID_customer;
