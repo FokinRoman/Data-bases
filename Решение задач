@@ -1,0 +1,183 @@
+/Задача 1
+WITH RECURSIVE EmployeeTree AS (
+    -- Базовый уровень: сам Иван Иванов
+    SELECT
+        e.EmployeeID,
+        e.Name,
+        e.ManagerID,
+        e.DepartmentID,
+        e.RoleID
+    FROM Employees e
+    WHERE e.EmployeeID = 1
+
+    UNION ALL
+
+    -- Рекурсивный уровень: все подчинённые
+    SELECT
+        e.EmployeeID,
+        e.Name,
+        e.ManagerID,
+        e.DepartmentID,
+        e.RoleID
+    FROM Employees e
+    JOIN EmployeeTree et ON e.ManagerID = et.EmployeeID
+)
+SELECT
+    et.EmployeeID,
+    et.Name AS EmployeeName,
+    et.ManagerID,
+    d.DepartmentName,
+    r.RoleName,
+    STRING_AGG(DISTINCT p.ProjectName, ', ') AS ProjectNames,
+    STRING_AGG(t.TaskName, ', ') AS TaskNames
+FROM EmployeeTree et
+JOIN Departments d ON et.DepartmentID = d.DepartmentID
+JOIN Roles r ON et.RoleID = r.RoleID
+LEFT JOIN Projects p ON et.DepartmentID = p.DepartmentID
+LEFT JOIN Tasks t ON et.EmployeeID = t.AssignedTo
+GROUP BY
+    et.EmployeeID,
+    et.Name,
+    et.ManagerID,
+    d.DepartmentName,
+    r.RoleName
+ORDER BY et.Name;
+
+/Задача2
+WITH RECURSIVE EmployeeTree AS (
+    SELECT
+        e.EmployeeID,
+        e.Name,
+        e.ManagerID,
+        e.DepartmentID,
+        e.RoleID
+    FROM Employees e
+    WHERE e.EmployeeID = 1
+
+    UNION ALL
+
+    SELECT
+        e.EmployeeID,
+        e.Name,
+        e.ManagerID,
+        e.DepartmentID,
+        e.RoleID
+    FROM Employees e
+    JOIN EmployeeTree et ON e.ManagerID = et.EmployeeID
+),
+SubordinateCount AS (
+    -- Считаем только прямых подчинённых для каждого сотрудника
+    SELECT
+        ManagerID,
+        COUNT(*) AS TotalSubordinates
+    FROM Employees
+    WHERE ManagerID IS NOT NULL
+    GROUP BY ManagerID
+),
+TaskCount AS (
+    -- Считаем количество задач на сотрудника
+    SELECT
+        AssignedTo,
+        COUNT(*) AS TotalTasks
+    FROM Tasks
+    GROUP BY AssignedTo
+)
+SELECT
+    et.EmployeeID,
+    et.Name AS EmployeeName,
+    et.ManagerID,
+    d.DepartmentName,
+    r.RoleName,
+    STRING_AGG(DISTINCT p.ProjectName, ', ') AS ProjectNames,
+    STRING_AGG(t.TaskName, ', ') AS TaskNames,
+    COALESCE(tc.TotalTasks, 0) AS TotalTasks,
+    COALESCE(sc.TotalSubordinates, 0) AS TotalSubordinates
+FROM EmployeeTree et
+JOIN Departments d ON et.DepartmentID = d.DepartmentID
+JOIN Roles r ON et.RoleID = r.RoleID
+LEFT JOIN Projects p ON et.DepartmentID = p.DepartmentID
+LEFT JOIN Tasks t ON et.EmployeeID = t.AssignedTo
+LEFT JOIN SubordinateCount sc ON et.EmployeeID = sc.ManagerID
+LEFT JOIN TaskCount tc ON et.EmployeeID = tc.AssignedTo
+GROUP BY
+    et.EmployeeID,
+    et.Name,
+    et.ManagerID,
+    d.DepartmentName,
+    r.RoleName,
+    sc.TotalSubordinates,
+    tc.TotalTasks
+ORDER BY et.Name;
+
+/Задача 3
+WITH RECURSIVE EmployeeTree AS (
+    -- Для каждого менеджера собираем всех его подчинённых (прямых и косвенных)
+    SELECT
+        m.EmployeeID AS ManagerID,
+        e.EmployeeID,
+        e.Name,
+        e.ManagerID,
+        e.DepartmentID,
+        e.RoleID,
+        1 AS Level
+    FROM Employees m
+    JOIN Employees e ON m.EmployeeID = e.ManagerID
+    WHERE m.RoleName IN ('Менеджер')  -- уточняем по роли из таблицы Roles
+
+    UNION ALL
+
+    SELECT
+        et.ManagerID,
+        e.EmployeeID,
+        e.Name,
+        e.ManagerID,
+        e.DepartmentID,
+        e.RoleID,
+        et.Level + 1
+    FROM Employees e
+    JOIN EmployeeTree et ON e.ManagerID = et.EmployeeID
+),
+ManagersWithSubordinates AS (
+    -- Агрегируем: для каждого менеджера считаем общее число подчинённых
+    SELECT
+        ManagerID,
+        COUNT(*) AS TotalSubordinates
+    FROM EmployeeTree
+    GROUP BY ManagerID
+    HAVING COUNT(*) > 0
+),
+ManagerDetails AS (
+    -- Детали самих менеджеров
+    SELECT
+        e.EmployeeID,
+        e.Name,
+        e.ManagerID,
+        e.DepartmentID,
+        e.RoleID
+    FROM Employees e
+    JOIN Roles r ON e.RoleID = r.RoleID
+    WHERE r.RoleName = 'Менеджер'
+)
+SELECT
+    md.EmployeeID,
+    md.Name AS EmployeeName,
+    md.ManagerID,
+    d.DepartmentName,
+    r.RoleName,
+    STRING_AGG(DISTINCT p.ProjectName, ', ') AS ProjectNames,
+    STRING_AGG(t.TaskName, ', ') AS TaskNames,
+    mw.TotalSubordinates
+FROM ManagerDetails md
+JOIN Departments d ON md.DepartmentID = d.DepartmentID
+JOIN Roles r ON md.RoleID = r.RoleID
+JOIN ManagersWithSubordinates mw ON md.EmployeeID = mw.ManagerID
+LEFT JOIN Projects p ON md.DepartmentID = p.DepartmentID
+LEFT JOIN Tasks t ON md.EmployeeID = t.AssignedTo
+GROUP BY
+    md.EmployeeID,
+    md.Name,
+    md.ManagerID,
+    d.DepartmentName,
+    r.RoleName,
+    mw.TotalSubordinates
+ORDER BY md.EmployeeID;
